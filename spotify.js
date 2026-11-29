@@ -131,8 +131,7 @@ const SpotifyNow = (() => {
     const images = (item.album && item.album.images) || item.images || [];
     const art = images.length ? images[images.length - 1].url : '';
     const line = artist ? artist + ' - ' + title : title;
-    const url = (item.external_urls && item.external_urls.spotify) || '';
-    return { line, title, artist, art, url, playing: !!body.is_playing };
+    return { line, title, artist, art, playing: !!body.is_playing };
   }
 
   function errorFromBody(text, status) {

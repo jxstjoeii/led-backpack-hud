@@ -39,8 +39,7 @@ const LastFmNow = (() => {
         if (src) art = src;
       }
       const line = artist ? artist + ' - ' + title : title;
-      const url = typeof item.url === 'string' ? item.url : '';
-      return { line: line, title: title, artist: artist, art: art, url: url, playing: true };
+      return { line: line, title: title, artist: artist, art: art, playing: true };
     }
     return null;
   }

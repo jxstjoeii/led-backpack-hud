@@ -18,7 +18,7 @@ The folder is a static site. GitHub Pages, Netlify, and Cloudflare Pages can hos
 - Flash Green lights the whole matrix for about a second.
 - GPS turns the speed number into miles per hour.
 - Brake Light watches GPS on its own, and the phone's motion while you were just moving. Slowing down flashes the panel red for a few seconds, including a stop that GPS reports as already 0. A speed reading the phone does not have is ignored, so a missing fix does not count as stopping.
-- QR code fills the panel with a scannable code. It links to the song that is playing (Spotify or Last.fm), or to a link you set in Setup. Links up to about 50 characters use 2-pixel squares, and longer links use 1-pixel squares. The panel dims to brightness 6 while the code shows, because full brightness washes it out in a phone camera. The brake light still takes over. The encoder is `qrcode.js` (qrcode-generator 1.4.4 by Kazuhiko Arase, MIT).
+- QR code fills the panel with a scannable code. It links to [linktr.ee/joeii.saki](https://linktr.ee/joeii.saki). A link pasted in Setup replaces it until you clear the field. Links up to about 50 characters use 2-pixel squares, and longer links use 1-pixel squares. The panel dims to brightness 6 while the code shows, because full brightness washes it out in a phone camera. The brake light still takes over. The encoder is `qrcode.js` (qrcode-generator 1.4.4 by Kazuhiko Arase, MIT).
 - Keeps the phone screen on while the backpack is connected and Bluefy stays in front. Leaving the app still pauses the HUD.
 - Replace Saved GIF uploads a real GIF file and leaves it looping. That deletes other clips stored on the panel, including the cat. Connecting the LOY SPACE app can copy the cat back.
 

@@ -373,9 +373,9 @@
     <label class="field" for="lastfmKeyInput">Last.fm API key</label>
     <input type="text" id="lastfmKeyInput" placeholder="From the Last.fm API page" autocomplete="off">
     <h3>QR code</h3>
-    <p>QR code shows this link on the panel. Leave it blank to show a link to the song that is playing. Short links scan best. A link up to about 50 characters gets big 2-pixel squares.</p>
+    <p>QR code shows your Linktree on the panel. Paste a different link here to show that instead, or clear it to go back to the Linktree. Short links scan best. A link up to about 50 characters gets big 2-pixel squares.</p>
     <label class="field" for="qrLinkInput">QR link</label>
-    <input type="url" id="qrLinkInput" placeholder="Blank uses the song's link" autocomplete="off">
+    <input type="url" id="qrLinkInput" placeholder="https://linktr.ee/joeii.saki" autocomplete="off">
     <div class="row">
       <button id="copyUri" class="btn btn-ghost" type="button">Copy URI</button>
       <button id="saveSettings" class="btn" type="button">Save</button>
@@ -488,7 +488,7 @@
     const HUD_BRIGHTNESS = 15;
     const QR_BRIGHTNESS = 6;
     let wantQr = false;
-    let songUrl = '';
+    const DEFAULT_QR_LINK = 'https://linktr.ee/joeii.saki';
     let qrCache = { text: '', grid: null };
     let panelBrightness = HUD_BRIGHTNESS;
 
@@ -533,7 +533,7 @@
 
     function qrText() {
       const custom = (localStorage.getItem('qrLink') || '').trim();
-      return custom || songUrl;
+      return custom || DEFAULT_QR_LINK;
     }
 
     // Module grid for text. Picks the strongest error correction that still
@@ -944,10 +944,6 @@
     });
 
     qrBtn.addEventListener('click', () => {
-      if (!wantQr && !qrText()) {
-        print('Add a QR link in Setup, or follow Spotify or Last.fm so the song has a link.');
-        return;
-      }
       wantQr = !wantQr;
       paintQrBtn();
       print(wantQr ? 'Showing the QR code: ' + qrText() : 'QR code off.');
@@ -1240,7 +1236,6 @@
         if (track && track.line) {
           lastNote = '';
           paintCard(track, track.playing === false ? 'Paused in Spotify.' : '');
-          songUrl = track.url || '';
           if (track.line !== lastLine) {
             lastLine = track.line;
             applyTrackLine(track.line);
@@ -1270,7 +1265,6 @@
         if (track && track.line) {
           lastNote = '';
           paintCard(track, '');
-          songUrl = track.url || '';
           if (track.line !== lastLine) {
             lastLine = track.line;
             applyTrackLine(track.line);
@@ -1326,7 +1320,6 @@
     trackInput.addEventListener('input', () => {
       if (writingTrack) return;
       followLive = false;
-      songUrl = '';
       scrollPos = 0;
       lastLine = '';
       paintCard(null, '');
