@@ -342,6 +342,7 @@
       <label id="gifLabel" class="btn btn-blue is-off">Saved GIF
         <input id="gifFile" type="file" accept="image/gif,.gif">
       </label>
+      <button id="qrBtn" class="btn span2" type="button">QR code</button>
       <button id="brakeTestBtn" class="btn btn-red span2" disabled>Test brake</button>
     </section>
 
@@ -371,6 +372,10 @@
     <input type="text" id="lastfmUserInput" placeholder="Your Last.fm username" autocomplete="off">
     <label class="field" for="lastfmKeyInput">Last.fm API key</label>
     <input type="text" id="lastfmKeyInput" placeholder="From the Last.fm API page" autocomplete="off">
+    <h3>QR code</h3>
+    <p>QR code shows this link on the panel. Leave it blank to show a link to the song that is playing. Short links scan best. A link up to about 50 characters gets big 2-pixel squares.</p>
+    <label class="field" for="qrLinkInput">QR link</label>
+    <input type="url" id="qrLinkInput" placeholder="Blank uses the song's link" autocomplete="off">
     <div class="row">
       <button id="copyUri" class="btn btn-ghost" type="button">Copy URI</button>
       <button id="saveSettings" class="btn" type="button">Save</button>
@@ -381,8 +386,9 @@
   </dialog>
 
   <script src="yskj.js?v=3"></script>
-  <script src="spotify.js?v=3"></script>
-  <script src="lastfm.js?v=1"></script>
+  <script src="spotify.js?v=4"></script>
+  <script src="lastfm.js?v=2"></script>
+  <script src="qrcode.js?v=1"></script>
   <script>
     const SERVICE_UUID = '0000fff0-0000-1000-8000-00805f9b34fb';
     const WRITE_UUID = '0000fff2-0000-1000-8000-00805f9b34fb';
@@ -476,6 +482,15 @@
     let releasing = false;
     let wakeLock = null;
     const pending = new Map();
+    const qrBtn = document.getElementById('qrBtn');
+    // Full brightness blooms the dark squares in a phone camera. The QR
+    // drops to this level and the HUD goes back to 15.
+    const HUD_BRIGHTNESS = 15;
+    const QR_BRIGHTNESS = 6;
+    let wantQr = false;
+    let songUrl = '';
+    let qrCache = { text: '', grid: null };
+    let panelBrightness = HUD_BRIGHTNESS;
 
     function print(msg) {
       logEl.textContent += '\n> ' + msg;
@@ -516,12 +531,82 @@
       return text.length * 6 * scale - scale;
     }
 
+    function qrText() {
+      const custom = (localStorage.getItem('qrLink') || '').trim();
+      return custom || songUrl;
+    }
+
+    // Module grid for text. Picks the strongest error correction that still
+    // fits 2-pixel squares (29 modules or fewer), else the smallest code at
+    // 1 pixel. Returns null when the text cannot fit the 64x64 panel.
+    function qrGrid(text) {
+      if (qrCache.text === text) return qrCache.grid;
+      qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+      let best = null;
+      for (const level of ['H', 'Q', 'M', 'L']) {
+        try {
+          const qr = qrcode(0, level);
+          qr.addData(text, 'Byte');
+          qr.make();
+          const count = qr.getModuleCount();
+          if (!best || count < best.count || (count <= 29 && best.count > 29)) best = { qr, count };
+          if (count <= 29) break;
+        } catch (e) {
+          // Too long for this level. Try a lower one.
+        }
+      }
+      let grid = null;
+      if (best && best.count <= 62) {
+        grid = [];
+        for (let r = 0; r < best.count; r++) {
+          const row = [];
+          for (let c = 0; c < best.count; c++) row.push(best.qr.isDark(r, c));
+          grid.push(row);
+        }
+      }
+      qrCache = { text, grid };
+      return grid;
+    }
+
+    // Dark squares on a lit field. The lit field around the code is the
+    // quiet zone, and normal polarity scans on every phone camera.
+    function drawQr() {
+      const grid = qrGrid(qrText());
+      ctx.fillStyle = '#00ff66';
+      ctx.fillRect(0, 0, 64, 64);
+      if (!grid) return false;
+      const count = grid.length;
+      const scale = count <= 29 ? 2 : 1;
+      const at = Math.floor((64 - count * scale) / 2);
+      ctx.fillStyle = '#000';
+      for (let r = 0; r < count; r++) {
+        for (let c = 0; c < count; c++) {
+          if (grid[r][c]) ctx.fillRect(at + c * scale, at + r * scale, scale, scale);
+        }
+      }
+      return true;
+    }
+
+    function paintQrBtn() {
+      qrBtn.textContent = wantQr ? 'QR on' : 'QR code';
+      qrBtn.classList.toggle('btn-blue', wantQr);
+    }
+
     function drawHUD() {
       if (brakeActive()) {
         const bright = Math.floor(Date.now() / 220) % 2 === 0;
         ctx.fillStyle = bright ? '#ff0000' : '#0c0000';
         ctx.fillRect(0, 0, 64, 64);
         return;
+      }
+      if (wantQr) {
+        if (drawQr()) {
+          readout.textContent = 'QR';
+          return;
+        }
+        wantQr = false;
+        paintQrBtn();
+        print('That link is too long for a 64×64 QR code. Use a shorter link.');
       }
       const speed = String(Math.min(999, Math.round(currentSpeed)));
       const title = (trackInput.value || 'READY').toUpperCase();
@@ -717,6 +802,11 @@
 
     async function pushFrame(token) {
       if (!writeChar || mirrorToken !== token) return;
+      const level = wantQr && !brakeActive() ? QR_BRIGHTNESS : HUD_BRIGHTNESS;
+      if (level !== panelBrightness) {
+        await writeRaw(YSKJ.aa55(YSKJ.brightness(level)));
+        panelBrightness = level;
+      }
       if (brakeActive()) {
         const bright = Math.floor(Date.now() / 220) % 2 === 0;
         const red = bright ? 255 : 12;
@@ -853,6 +943,16 @@
       print('Flashing the panel green.');
     });
 
+    qrBtn.addEventListener('click', () => {
+      if (!wantQr && !qrText()) {
+        print('Add a QR link in Setup, or follow Spotify or Last.fm so the song has a link.');
+        return;
+      }
+      wantQr = !wantQr;
+      paintQrBtn();
+      print(wantQr ? 'Showing the QR code: ' + qrText() : 'QR code off.');
+    });
+
     brakeTestBtn.addEventListener('click', () => {
       holdBrake();
       print('Testing the brake light.');
@@ -905,7 +1005,8 @@
         YSKJ.resetSno();
 
         await writeWait(YSKJ.aa55(YSKJ.powerOn()));
-        await writeWait(YSKJ.aa55(YSKJ.brightness(15)));
+        await writeWait(YSKJ.aa55(YSKJ.brightness(HUD_BRIGHTNESS)));
+        panelBrightness = HUD_BRIGHTNESS;
         await writeWait(YSKJ.aa55(YSKJ.paramDev(), 3));
         await takePanel();
 
@@ -1139,6 +1240,7 @@
         if (track && track.line) {
           lastNote = '';
           paintCard(track, track.playing === false ? 'Paused in Spotify.' : '');
+          songUrl = track.url || '';
           if (track.line !== lastLine) {
             lastLine = track.line;
             applyTrackLine(track.line);
@@ -1168,6 +1270,7 @@
         if (track && track.line) {
           lastNote = '';
           paintCard(track, '');
+          songUrl = track.url || '';
           if (track.line !== lastLine) {
             lastLine = track.line;
             applyTrackLine(track.line);
@@ -1205,6 +1308,7 @@
       document.getElementById('redirectUri').value = SpotifyNow.redirectUri();
       document.getElementById('lastfmUserInput').value = LastFmNow.user();
       document.getElementById('lastfmKeyInput').value = LastFmNow.apiKey();
+      document.getElementById('qrLinkInput').value = localStorage.getItem('qrLink') || '';
       try {
         if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
         else dialog.setAttribute('open', '');
@@ -1222,6 +1326,7 @@
     trackInput.addEventListener('input', () => {
       if (writingTrack) return;
       followLive = false;
+      songUrl = '';
       scrollPos = 0;
       lastLine = '';
       paintCard(null, '');
@@ -1254,6 +1359,7 @@
         document.getElementById('lastfmUserInput').value,
         document.getElementById('lastfmKeyInput').value
       );
+      localStorage.setItem('qrLink', document.getElementById('qrLinkInput').value.trim());
       print('Saved.');
       closeSettings();
       refreshNow();
