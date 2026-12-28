@@ -1,0 +1,54 @@
+# XcodeGen turns this into BackpackHUD.xcodeproj: cd ios && xcodegen
+name: BackpackHUD
+options:
+  bundleIdPrefix: io.github.jxstjoeii
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  BackpackHUD:
+    type: application
+    platform: iOS
+    sources: [Sources, Assets.xcassets]
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Backpack
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # These two keep the panel running while the phone is locked.
+        UIBackgroundModes: [bluetooth-central, location]
+        NSBluetoothAlwaysUsageDescription: Connects to your LED backpack.
+        NSLocationWhenInUseUsageDescription: Shows your speed on the backpack, runs the brake light, and keeps the panel going while the phone is locked.
+        NSMotionUsageDescription: Notices hard braking sooner than GPS can.
+        CFBundleURLTypes:
+          - CFBundleURLName: spotify-login
+            CFBundleURLSchemes: [backpackhud-login]
+  BackpackHUDTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: BackpackHUD
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  BackpackHUD:
+    build:
+      targets:
+        BackpackHUD: all
+        BackpackHUDTests: [test]
+    test:
+      targets: [BackpackHUDTests]

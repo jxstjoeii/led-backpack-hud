@@ -1,0 +1,64 @@
+name: iPhone app
+
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen
+
+      - name: Test
+        run: |
+          set -o pipefail
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcodebuild test -project BackpackHUD.xcodeproj -scheme BackpackHUD \
+            -destination "id=$device" -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO | tee test.log
+
+      - name: Screenshot
+        run: |
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE"
+          xcrun simctl install "$DEVICE" build/sim/Build/Products/Debug-iphonesimulator/BackpackHUD.app
+          xcrun simctl launch "$DEVICE" io.github.jxstjoeii.BackpackHUD
+          sleep 8
+          xcrun simctl io "$DEVICE" screenshot screen.png
+
+      - name: Build the installable app
+        run: |
+          set -o pipefail
+          xcodebuild build -project BackpackHUD.xcodeproj -scheme BackpackHUD -configuration Release \
+            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build/phone \
+            CODE_SIGNING_ALLOWED=NO | tee build.log
+          mkdir Payload
+          cp -R build/phone/Build/Products/Release-iphoneos/BackpackHUD.app Payload/
+          zip -qry BackpackHUD.ipa Payload
+
+      # Puts compiler and test errors on the run's summary page.
+      - name: Show errors
+        if: failure()
+        run: |
+          cat test.log build.log 2>/dev/null | grep -E "error:|Fatal|\*\* .* FAILED" | sort -u | head -9 | sed 's/^/::error::/'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BackpackHUD
+          path: ios/BackpackHUD.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshot
+          path: ios/screen.png
