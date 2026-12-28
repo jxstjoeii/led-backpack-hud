@@ -85,13 +85,15 @@ enum YSKJ {
     }
 
     static func playSingle(_ slot: UInt8) -> [UInt8] {
-        [0x36, 0x3e, 0x01, slot, 0x00] + (1...59).map { UInt8($0) }
+        var payload: [UInt8] = [0x36, 0x3e, 0x01, slot, 0x00]
+        payload += Array(1...59)
+        return payload
     }
 
     static func fill(_ color: RGB) -> [UInt8] {
-        let edge = Frame.size - 1
-        return [0x32, 0x0d, 0x01, color.r, color.g, color.b, 0x00]
-            + u16(0) + u16(0) + u16(edge) + u16(edge)
+        var payload: [UInt8] = [0x32, 0x0d, 0x01, color.r, color.g, color.b, 0x00]
+        for edge in [0, 0, Frame.size - 1, Frame.size - 1] { payload += u16(edge) }
+        return payload
     }
 
     /// One 64x16 strip: dark pixels in black, then lit pixels in color.
@@ -115,10 +117,13 @@ enum YSKJ {
 
     private static func bitmap(_ bits: [UInt8], strip: Int, color: RGB) -> [UInt8] {
         let top = strip * Frame.stripHeight
-        let inner = [0x00, color.r, color.g, color.b]
-            + u16(0) + u16(top) + u16(Frame.size - 1) + u16(top + Frame.stripHeight - 1)
-            + bits
-        return [0x32] + varLength(inner.count) + inner
+        var inner: [UInt8] = [0x00, color.r, color.g, color.b]
+        for edge in [0, top, Frame.size - 1, top + Frame.stripHeight - 1] { inner += u16(edge) }
+        inner += bits
+        var payload: [UInt8] = [0x32]
+        payload += varLength(inner.count)
+        payload += inner
+        return payload
     }
 
     private static func varLength(_ count: Int) -> [UInt8] {
