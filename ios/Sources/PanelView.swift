@@ -3,19 +3,24 @@ import SwiftUI
 /// Draws a panel picture as round LEDs.
 struct LEDs: View {
     let frame: Frame
-    var color: RGB = .hudGreen
+    var ink: Ink = .solid(.hudGreen)
 
     var body: some View {
         Canvas { context, size in
             let dot = size.width / CGFloat(Frame.size)
-            var lit = Path()
+            var lit = Array(repeating: Path(), count: Ink.bands.count)
             for y in 0..<Frame.size {
                 for x in 0..<Frame.size where frame[x, y] {
-                    lit.addEllipse(in: CGRect(x: (CGFloat(x) + 0.06) * dot, y: (CGFloat(y) + 0.06) * dot,
+                    lit[Ink.band(at: x)].addEllipse(in: CGRect(x: (CGFloat(x) + 0.06) * dot, y: (CGFloat(y) + 0.06) * dot,
                                               width: dot * 0.88, height: dot * 0.88))
                 }
             }
-            context.fill(lit, with: .color(Color(color)))
+            for (band, path) in lit.enumerated() {
+                switch ink {
+                case .solid(let color): context.fill(path, with: .color(Color(color)))
+                case .rainbow: context.fill(path, with: .color(Color(Ink.bands[band])))
+                }
+            }
         }
         .aspectRatio(1, contentMode: .fit)
     }
@@ -40,9 +45,9 @@ struct PanelPreview: View {
     @ViewBuilder private func picture(at date: Date) -> some View {
         switch model.content {
         case .solid(let color):
-            LEDs(frame: Frame(lit: true), color: color)
-        case .picture(let frame):
-            LEDs(frame: frame)
+            LEDs(frame: Frame(lit: true), ink: .solid(color))
+        case .picture(let frame, let ink):
+            LEDs(frame: frame, ink: ink)
         case .storedClip:
             StoredClip(clip: model.clip, date: date)
         }
@@ -115,10 +120,10 @@ struct ScreenButton: View {
 
     @ViewBuilder private var thumbnail: some View {
         switch mode {
-        case .speed: LEDs(frame: .speed(24))
-        case .song: LEDs(frame: .song(title: "SONG", artist: "ARTIST", time: 0))
-        case .both: LEDs(frame: .speedAndSong(24, line: "SONG", time: 0))
-        case .text: LEDs(frame: .text("ABC", time: 0))
+        case .speed: LEDs(frame: .speed(24), ink: model.ink)
+        case .song: LEDs(frame: .song(title: "SONG", artist: "ARTIST", time: 0), ink: model.ink)
+        case .both: LEDs(frame: .speedAndSong(24, line: "SONG", time: 0), ink: model.ink)
+        case .text: LEDs(frame: .text("ABC", time: 0), ink: model.ink)
         case .gif: StoredClip(clip: model.clip)
         case .qr: LEDs(frame: model.qrFrame ?? Frame())
         }

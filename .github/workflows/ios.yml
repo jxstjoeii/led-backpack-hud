@@ -40,7 +40,7 @@ jobs:
           mkdir screens
           for mode in both speed song text gif qr; do
             xcrun simctl terminate "$DEVICE" io.github.jxstjoeii.BackpackHUD || true
-            xcrun simctl launch "$DEVICE" io.github.jxstjoeii.BackpackHUD -mode $mode -text "RIDE SAFE"
+            xcrun simctl launch "$DEVICE" io.github.jxstjoeii.BackpackHUD -mode $mode -text "RIDE" -ink $([ $mode = text ] && echo rainbow || echo 00ff66)
             sleep 6
             xcrun simctl io "$DEVICE" screenshot screens/$mode.png
             sips -Z 1100 screens/$mode.png >/dev/null

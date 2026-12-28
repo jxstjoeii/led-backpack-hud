@@ -141,19 +141,33 @@ enum YSKJ {
         return payloads
     }
 
-    /// One 64x16 strip: dark pixels in black, then lit pixels in color.
+    /// One 64x16 strip: dark pixels in black, then lit pixels in the ink.
     /// A strip fits in a single write on every iPhone.
-    static func strip(_ index: Int, of frame: Frame, color: RGB) -> [[UInt8]] {
+    static func strip(_ index: Int, of frame: Frame, ink: Ink) -> [[UInt8]] {
         let lit = frame.stripBytes(index)
         let dark = lit.map { ~$0 }
         var payloads: [[UInt8]] = []
         if dark.contains(where: { $0 != 0 }) {
             payloads.append(bitmap(dark, strip: index, color: RGB(r: 0, g: 0, b: 0)))
         }
-        if lit.contains(where: { $0 != 0 }) {
-            payloads.append(bitmap(lit, strip: index, color: color))
+        switch ink {
+        case .solid(let color):
+            if lit.contains(where: { $0 != 0 }) { payloads.append(bitmap(lit, strip: index, color: color)) }
+        case .rainbow:
+            for (band, color) in Ink.bands.enumerated() {
+                let mask = bandMasks[band]
+                let part = lit.enumerated().map { $0.element & mask[$0.offset % mask.count] }
+                if part.contains(where: { $0 != 0 }) { payloads.append(bitmap(part, strip: index, color: color)) }
+            }
         }
         return payloads
+    }
+
+    /// Which columns belong to each rainbow band, as one row of pixels.
+    private static let bandMasks: [[UInt8]] = Ink.bands.indices.map { band in
+        var row = [UInt8](repeating: 0, count: Frame.size / 8)
+        for x in 0..<Frame.size where Ink.band(at: x) == band { row[x / 8] |= 0x80 >> UInt8(x % 8) }
+        return row
     }
 
     static func u16(_ value: Int) -> [UInt8] {

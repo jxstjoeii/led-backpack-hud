@@ -1,6 +1,6 @@
 # Backpack iPhone app
 
-Runs the backpack while the phone is locked in your pocket. Each button puts one screen on the backpack: speed, song, speed and song, your own text, a GIF, or the QR code. The brake light works over all of them.
+Runs the backpack while the phone is locked in your pocket. Each button puts one screen on the backpack: speed, song, speed and song, your own text, a GIF, or the QR code. Speed, song, and text can be any color or rainbow. The brake light works over all of them.
 
 Needs iOS 16 or newer.
 

@@ -28,7 +28,7 @@ final class PacketTests: XCTestCase {
         XCTAssertEqual(hex(YSKJ.fill(.brakeBright)), want.fillRed)
 
         func strips(_ frame: Frame) -> [String] {
-            (0..<Frame.strips).flatMap { YSKJ.strip($0, of: frame, color: .hudGreen) }.map { hex($0) }
+            (0..<Frame.strips).flatMap { YSKJ.strip($0, of: frame, ink: .solid(.hudGreen)) }.map { hex($0) }
         }
         XCTAssertEqual(strips(Frame()), want.clear)
         var pattern = Frame()
@@ -37,6 +37,22 @@ final class PacketTests: XCTestCase {
 
         let gif = Data((0..<400).map { UInt8(truncatingIfNeeded: $0 * 31) })
         XCTAssertEqual(YSKJ.gifProgram(gif, timestamp: 1_700_000_000).map { hex($0) }, want.gif)
+    }
+
+    func testRainbowCoversEveryPixelOnce() {
+        let payloads = YSKJ.strip(0, of: Frame(lit: true), ink: .rainbow)
+        XCTAssertEqual(payloads.count, Ink.bands.count)
+        // Tag, two length bytes, and 12 bytes of color and position come first.
+        let rows = payloads.map { Array($0.dropFirst(15)) }
+        for index in 0..<128 { XCTAssertEqual(rows.reduce(0) { $0 + Int($1[index]) }, 0xff) }
+        XCTAssertEqual(Array(payloads[0][4...6]), [255, 0, 0])
+    }
+
+    func testInkIsRemembered() {
+        for ink in [Ink.rainbow] + Ink.presets.map({ .solid($0.color) }) {
+            XCTAssertEqual(Ink(saved: ink.saved), ink)
+        }
+        XCTAssertEqual(Ink(saved: nil), .solid(.hudGreen))
     }
 
     func testReadsThePlayingSlot() throws {
@@ -50,7 +66,7 @@ final class PacketTests: XCTestCase {
 
     func testStripFitsOneBluetoothWrite() {
         var builder = PacketBuilder()
-        for payload in YSKJ.strip(0, of: .speedAndSong(88, line: "TEST", time: 3), color: .hudGreen) {
+        for payload in YSKJ.strip(0, of: .speedAndSong(88, line: "TEST", time: 3), ink: .solid(.hudGreen)) {
             XCTAssertLessThanOrEqual(builder.wrap(payload).data.count, 182)
         }
     }

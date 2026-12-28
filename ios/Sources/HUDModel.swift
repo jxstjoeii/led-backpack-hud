@@ -29,7 +29,7 @@ enum SongSource: String, CaseIterable, Identifiable {
 /// What the panel should show right now.
 enum PanelContent: Equatable {
     case solid(RGB)
-    case picture(Frame)
+    case picture(Frame, Ink)
     /// The GIF stored on the backpack, which the backpack plays by itself.
     case storedClip
 }
@@ -68,6 +68,7 @@ final class HUDModel: ObservableObject {
             if mode.showsSong != oldValue.showsSong { restartSongs() }
         }
     }
+    @Published var ink: Ink { didSet { save(ink.saved, "ink") } }
     @Published var brakeLight: Bool { didSet { save(brakeLight, "brakeLight") } }
     @Published var source: SongSource { didSet { save(source.rawValue, "source"); restartSongs() } }
     @Published var text: String { didSet { save(text, "text"); shownSince = now } }
@@ -99,6 +100,7 @@ final class HUDModel: ObservableObject {
     // What the panel is showing, so unchanged parts are not sent again.
     private var sentStrips: [[UInt8]?] = Array(repeating: nil, count: Frame.strips)
     private var sentColor: RGB?
+    private var sentInk: Ink?
     private var sentBrightness: Int?
     /// True while the app draws, false while the stored GIF plays, nil when unknown.
     private var isDrawing: Bool?
@@ -107,6 +109,7 @@ final class HUDModel: ObservableObject {
     init() {
         let saved = UserDefaults.standard
         mode = PanelMode(rawValue: saved.string(forKey: "mode") ?? "") ?? .both
+        ink = Ink(saved: saved.string(forKey: "ink"))
         brakeLight = saved.object(forKey: "brakeLight") as? Bool ?? true
         source = SongSource(rawValue: saved.string(forKey: "source") ?? "") ?? .spotify
         text = saved.string(forKey: "text") ?? ""
@@ -227,12 +230,12 @@ final class HUDModel: ObservableObject {
         if time < flashUntil { return .solid(.flashGreen) }
         let shown = time - shownSince
         switch mode {
-        case .speed: return .picture(.speed(mph))
-        case .song: return .picture(.song(title: song?.title ?? "NO SONG", artist: song?.artist ?? "", time: shown))
-        case .both: return .picture(.speedAndSong(mph, line: song?.line ?? "NO SONG", time: shown))
-        case .text: return .picture(.text(text.isEmpty ? "HELLO" : text, time: shown))
+        case .speed: return .picture(.speed(mph), ink)
+        case .song: return .picture(.song(title: song?.title ?? "NO SONG", artist: song?.artist ?? "", time: shown), ink)
+        case .both: return .picture(.speedAndSong(mph, line: song?.line ?? "NO SONG", time: shown), ink)
+        case .text: return .picture(.text(text.isEmpty ? "HELLO" : text, time: shown), ink)
         case .gif: return .storedClip
-        case .qr: return qrFrame.map(PanelContent.picture) ?? .picture(.text("LINK TOO LONG", time: shown))
+        case .qr: return .picture(qrFrame ?? .text("LINK TOO LONG", time: shown), .solid(.hudGreen))
         }
     }
 
@@ -315,10 +318,12 @@ final class HUDModel: ObservableObject {
             forgetPicture()
             try await link.send(YSKJ.fill(color))
             sentColor = color
-        case .picture(let frame):
+        case .picture(let frame, let ink):
             sentColor = nil
+            if ink != sentInk { forgetPicture() }
+            sentInk = ink
             for index in 0..<Frame.strips where sentStrips[index] != frame.stripBytes(index) {
-                for payload in YSKJ.strip(index, of: frame, color: .hudGreen) {
+                for payload in YSKJ.strip(index, of: frame, ink: ink) {
                     try await link.send(payload)
                 }
                 sentStrips[index] = frame.stripBytes(index)

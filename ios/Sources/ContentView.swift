@@ -83,7 +83,7 @@ struct ContentView: View {
     }
 }
 
-/// Settings for the screen that is selected. Speed has none.
+/// Settings for the screen that is selected.
 struct ScreenOptions: View {
     @ObservedObject var model: HUDModel
     @ObservedObject var link: PanelLink
@@ -94,9 +94,13 @@ struct ScreenOptions: View {
 
     var body: some View {
         switch model.mode {
-        case .speed: EmptyView()
-        case .song, .both: song.card()
-        case .text: text.card()
+        case .speed: InkPicker(ink: $model.ink).card()
+        case .song, .both:
+            song.card()
+            InkPicker(ink: $model.ink).card()
+        case .text:
+            text.card()
+            InkPicker(ink: $model.ink).card()
         case .gif: gif.card()
         case .qr: qr.card()
         }
