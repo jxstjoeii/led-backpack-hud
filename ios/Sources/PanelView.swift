@@ -8,11 +8,14 @@ struct LEDs: View {
     var body: some View {
         Canvas { context, size in
             let dot = size.width / CGFloat(Frame.size)
+            // Gaps between tiny dots only make a small picture dim.
+            let gap: CGFloat = dot < 2 ? 0 : 0.06
             var lit = Array(repeating: Path(), count: Ink.bands.count)
             for y in 0..<Frame.size {
                 for x in 0..<Frame.size where frame[x, y] {
-                    lit[Ink.band(at: x)].addEllipse(in: CGRect(x: (CGFloat(x) + 0.06) * dot, y: (CGFloat(y) + 0.06) * dot,
-                                              width: dot * 0.88, height: dot * 0.88))
+                    let spot = CGRect(x: (CGFloat(x) + gap) * dot, y: (CGFloat(y) + gap) * dot,
+                                              width: dot * (1 - 2 * gap), height: dot * (1 - 2 * gap))
+                    if gap == 0 { lit[Ink.band(at: x)].addRect(spot) } else { lit[Ink.band(at: x)].addEllipse(in: spot) }
                 }
             }
             for (band, path) in lit.enumerated() {

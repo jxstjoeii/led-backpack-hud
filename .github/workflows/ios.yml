@@ -41,9 +41,18 @@ jobs:
           for mode in both speed song text gif qr; do
             xcrun simctl terminate "$DEVICE" io.github.jxstjoeii.BackpackHUD || true
             xcrun simctl launch "$DEVICE" io.github.jxstjoeii.BackpackHUD -mode $mode -text "RIDE" -ink $([ $mode = text ] && echo rainbow || echo 00ff66)
-            sleep 6
-            xcrun simctl io "$DEVICE" screenshot screens/$mode.png
-            sips -Z 1100 screens/$mode.png >/dev/null
+            # The launch screen is one flat color, so its picture is a small file.
+            for try in $(seq 1 24); do
+              sleep 5
+              xcrun simctl io "$DEVICE" screenshot screens/$mode.png
+              sips -Z 1100 screens/$mode.png >/dev/null
+              if [ $(stat -f %z screens/$mode.png) -gt 60000 ]; then break; fi
+            done
+            echo "::notice::$mode appeared after $try tries"
+            if [ $(stat -f %z screens/$mode.png) -le 60000 ]; then
+              echo "::error::The $mode screen never appeared"
+              exit 1
+            fi
           done
 
       # A branch that only holds the newest pictures, for looking at the design.
