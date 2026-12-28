@@ -24,6 +24,10 @@ The folder is a static site. GitHub Pages, Netlify, and Cloudflare Pages can hos
 
 The live mirror uses the same exclusive-draw command as Nyan Gear. On connect the page asks which program is playing, sends draw-begin (tag `30`, value `90`), and wipes the matrix to black. The saved clip stops compositing, and the HUD is drawn on that black. Disconnect sends draw-commit (value `65`) and plays that program again. A dim fill does not hide the clip, because the stored animation keeps drawing until draw-begin.
 
+## iPhone app
+
+Bluefy stops the page when it leaves the screen. The app in [ios](ios/README.md) keeps the backpack running while the phone is locked.
+
 ## Running without the phone
 
 [PARTS.md](PARTS.md) lists the hardware for a standalone build: an ESP32-S3 controller with its own GPS, motion sensor, and battery, talking to the stock panel over the same Bluetooth protocol.

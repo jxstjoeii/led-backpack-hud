@@ -135,9 +135,9 @@ final class SongTests: XCTestCase {
     }
 
     func testLastFm() throws {
-        let playing = #"{"recenttracks":{"track":[{"name":"Song","artist":{"#text":"A"},"@attr":{"nowplaying":"true"}}]}}"#
+        let playing = ##"{"recenttracks":{"track":[{"name":"Song","artist":{"#text":"A"},"@attr":{"nowplaying":"true"}}]}}"##
         XCTAssertEqual(LastFm.line(from: try json(playing)), "A - Song")
-        let old = #"{"recenttracks":{"track":{"name":"Song","artist":{"#text":"A"}}}}"#
+        let old = ##"{"recenttracks":{"track":{"name":"Song","artist":{"#text":"A"}}}}"##
         XCTAssertNil(LastFm.line(from: try json(old)))
     }
 }
