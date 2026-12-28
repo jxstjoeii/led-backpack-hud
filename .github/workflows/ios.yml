@@ -5,6 +5,10 @@ on:
     paths: ["ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -51,7 +55,7 @@ jobs:
       - name: Show errors
         if: failure()
         run: |
-          cat test.log build.log 2>/dev/null | grep -E "error:|Fatal|\*\* .* FAILED" | sort -u | head -9 | sed 's/^/::error::/'
+          cat test.log build.log 2>/dev/null | grep -E "error:|Fatal|\*\* .* FAILED" | sort -u | head -9 | sed 's/^/::error::/' || true
 
       - uses: actions/upload-artifact@v4
         with:
