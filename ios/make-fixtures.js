@@ -25,7 +25,13 @@ const fixtures = {
   clear: Y.clearPackets().map(hex),
   frame: Y.framePackets({ data }).map(hex),
 };
-fs.writeFileSync(__dirname + '/Tests/fixtures.json', JSON.stringify(fixtures, null, 1) + '\n');
+// Follows the packets above, so the numbering carries on.
+Date.now = () => 1700000000000;
+const gif = Uint8Array.from({ length: 400 }, (_, i) => (i * 31) & 255);
+Y.gifProgramPackets(gif).then((packets) => {
+  fixtures.gif = packets.map(hex);
+  fs.writeFileSync(__dirname + '/Tests/fixtures.json', JSON.stringify(fixtures, null, 1) + '\n');
+});
 
 const html = fs.readFileSync(__dirname + '/../index.html', 'utf8');
 const FONT = eval('(' + html.match(/const FONT = (\{[\s\S]*?\n {4}\});/)[1] + ')');

@@ -1,4 +1,5 @@
 import CoreImage
+import ImageIO
 import XCTest
 @testable import BackpackHUD
 
@@ -6,7 +7,7 @@ import XCTest
 final class PacketTests: XCTestCase {
     private struct Fixtures: Decodable {
         let powerOn, brightness6, paramDev, playQuery, drawBegin, drawCommit, playSingle5, fillRed: String
-        let clear, frame: [String]
+        let clear, frame, gif: [String]
     }
 
     func testPacketsMatchTheWebPage() throws {
@@ -33,6 +34,9 @@ final class PacketTests: XCTestCase {
         var pattern = Frame()
         for y in 0..<64 { for x in 0..<64 where (x * 7 + y * 13) % 5 == 0 { pattern[x, y] = true } }
         XCTAssertEqual(strips(pattern), want.frame)
+
+        let gif = Data((0..<400).map { UInt8(truncatingIfNeeded: $0 * 31) })
+        XCTAssertEqual(YSKJ.gifProgram(gif, timestamp: 1_700_000_000).map { hex($0) }, want.gif)
     }
 
     func testReadsThePlayingSlot() throws {
@@ -46,7 +50,7 @@ final class PacketTests: XCTestCase {
 
     func testStripFitsOneBluetoothWrite() {
         var builder = PacketBuilder()
-        for payload in YSKJ.strip(0, of: .hud(mph: 88, title: "TEST", scrollTime: 3), color: .hudGreen) {
+        for payload in YSKJ.strip(0, of: .speedAndSong(88, line: "TEST", time: 3), color: .hudGreen) {
             XCTAssertLessThanOrEqual(builder.wrap(payload).data.count, 182)
         }
     }
@@ -80,10 +84,33 @@ final class DrawingTests: XCTestCase {
     }
 
     func testAccentsUsePlainLetters() {
-        XCTAssertEqual(Frame.hud(mph: 5, title: "Beyoncé", scrollTime: 5),
-                       Frame.hud(mph: 5, title: "BEYONCE", scrollTime: 5))
-        XCTAssertNotEqual(Frame.hud(mph: 0, title: "", scrollTime: 0),
-                          Frame.hud(mph: nil, title: "", scrollTime: 0))
+        XCTAssertEqual(Frame.song(title: "Beyoncé", artist: "", time: 5), .song(title: "BEYONCE", artist: "", time: 5))
+        XCTAssertNotEqual(Frame.speed(0), .speed(nil))
+    }
+
+    func testOnlyLongTextScrolls() {
+        XCTAssertEqual(Frame.text("HELLO", time: 0), .text("HELLO", time: 3))
+        XCTAssertNotEqual(Frame.text("HELLO THERE", time: 1), .text("HELLO THERE", time: 3))
+    }
+
+    func testClipFitsThePanel() throws {
+        let output = NSMutableData()
+        let writer = try XCTUnwrap(CGImageDestinationCreateWithData(output, "com.compuserve.gif" as CFString, 100, nil))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 120, height: 80, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for index in 0..<100 {
+            context.setFillColor(CGColor(red: Double(index) / 100, green: 0.5, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 120, height: 80))
+            CGImageDestinationAddImage(writer, try XCTUnwrap(context.makeImage()), nil)
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(writer))
+        let clip = try XCTUnwrap(PanelClip.make(from: output as Data))
+        XCTAssertLessThanOrEqual(clip.images.count, PanelClip.maxFrames)
+        let bytes = [UInt8](clip.gif)
+        XCTAssertEqual(Array(bytes[0..<3]), Array("GIF".utf8))
+        XCTAssertEqual(Array(bytes[6..<10]), [64, 0, 64, 0])
+        XCTAssertNil(PanelClip.make(from: Data("nope".utf8)))
     }
 }
 
@@ -128,16 +155,16 @@ final class SongTests: XCTestCase {
 
     func testSpotify() throws {
         let track = #"{"item":{"name":"Song","artists":[{"name":"A"},{"name":"B"}]}}"#
-        XCTAssertEqual(Spotify.line(from: try json(track)), "A, B - Song")
+        XCTAssertEqual(Spotify.song(from: try json(track))?.line, "A, B - Song")
         let show = #"{"currently_playing":{"name":"Episode","show":{"name":"Show"}}}"#
-        XCTAssertEqual(Spotify.line(from: try json(show)), "Show - Episode")
-        XCTAssertNil(Spotify.line(from: try json(#"{"item":null}"#)))
+        XCTAssertEqual(Spotify.song(from: try json(show))?.line, "Show - Episode")
+        XCTAssertNil(Spotify.song(from: try json(#"{"item":null}"#)))
     }
 
     func testLastFm() throws {
         let playing = ##"{"recenttracks":{"track":[{"name":"Song","artist":{"#text":"A"},"@attr":{"nowplaying":"true"}}]}}"##
-        XCTAssertEqual(LastFm.line(from: try json(playing)), "A - Song")
+        XCTAssertEqual(LastFm.song(from: try json(playing))?.line, "A - Song")
         let old = ##"{"recenttracks":{"track":{"name":"Song","artist":{"#text":"A"}}}}"##
-        XCTAssertNil(LastFm.line(from: try json(old)))
+        XCTAssertNil(LastFm.song(from: try json(old)))
     }
 }

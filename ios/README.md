@@ -1,6 +1,6 @@
 # Backpack iPhone app
 
-Runs the backpack while the phone is locked in your pocket. It has the same speed display, brake light, song, and QR code as the web page. Uploading a saved GIF still needs the web page.
+Runs the backpack while the phone is locked in your pocket. Each button puts one screen on the backpack: speed, song, speed and song, your own text, a GIF, or the QR code. The brake light works over all of them.
 
 Needs iOS 16 or newer.
 

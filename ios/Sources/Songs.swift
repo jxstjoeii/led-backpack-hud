@@ -9,9 +9,15 @@ struct SongError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+struct Song: Equatable {
+    let title: String
+    let artist: String
+    var line: String { artist.isEmpty ? title : artist + " - " + title }
+}
+
 /// What a song service said. `wait` means it asked us to slow down.
 enum SongAnswer {
-    case line(String)
+    case song(Song)
     case nothing
     case wait(TimeInterval)
 }
@@ -38,10 +44,10 @@ enum LastFm {
             throw SongError(message: body["message"] as? String ?? "Last.fm could not load the song.")
         }
         guard http.statusCode == 200 else { throw SongError(message: "Last.fm returned \(http.statusCode).") }
-        return line(from: body).map(SongAnswer.line) ?? .nothing
+        return song(from: body).map(SongAnswer.song) ?? .nothing
     }
 
-    static func line(from body: [String: Any]) -> String? {
+    static func song(from body: [String: Any]) -> Song? {
         let recent = body["recenttracks"] as? [String: Any]
         // One track comes back as an object instead of a list.
         let tracks = recent?["track"] as? [[String: Any]]
@@ -50,7 +56,7 @@ enum LastFm {
             guard (track["@attr"] as? [String: Any])?["nowplaying"] as? String == "true",
                   let title = track["name"] as? String, !title.isEmpty else { continue }
             let artist = (track["artist"] as? [String: Any])?["#text"] as? String ?? ""
-            return artist.isEmpty ? title : artist + " - " + title
+            return Song(title: title, artist: artist)
         }
         return nil
     }
@@ -126,7 +132,7 @@ final class Spotify: NSObject, ObservableObject, ASWebAuthenticationPresentation
             let (http, body) = try await getJSON(request)
             switch http.statusCode {
             case 200:
-                if let line = Self.line(from: body) { return .line(line) }
+                if let song = Self.song(from: body) { return .song(song) }
             case 204:
                 continue
             case 401:
@@ -142,13 +148,12 @@ final class Spotify: NSObject, ObservableObject, ASWebAuthenticationPresentation
         return .nothing
     }
 
-    nonisolated static func line(from body: [String: Any]) -> String? {
+    nonisolated static func song(from body: [String: Any]) -> Song? {
         guard let item = (body["item"] ?? body["currently_playing"]) as? [String: Any],
               let title = item["name"] as? String, !title.isEmpty else { return nil }
         let artists = (item["artists"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
         let show = (item["show"] as? [String: Any])?["name"] as? String
-        let artist = artists.isEmpty ? (show ?? "") : artists.joined(separator: ", ")
-        return artist.isEmpty ? title : artist + " - " + title
+        return Song(title: title, artist: artists.isEmpty ? (show ?? "") : artists.joined(separator: ", "))
     }
 
     private func accessToken(_ clientID: String) async throws -> String {

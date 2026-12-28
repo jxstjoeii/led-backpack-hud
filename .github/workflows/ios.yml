@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write # Only for the screenshots branch.
 
 jobs:
   build:
@@ -37,9 +37,23 @@ jobs:
           xcrun simctl boot "$DEVICE" || true
           xcrun simctl bootstatus "$DEVICE"
           xcrun simctl install "$DEVICE" build/sim/Build/Products/Debug-iphonesimulator/BackpackHUD.app
-          xcrun simctl launch "$DEVICE" io.github.jxstjoeii.BackpackHUD
-          sleep 8
-          xcrun simctl io "$DEVICE" screenshot screen.png
+          mkdir screens
+          for mode in both speed song text gif qr; do
+            xcrun simctl terminate "$DEVICE" io.github.jxstjoeii.BackpackHUD || true
+            xcrun simctl launch "$DEVICE" io.github.jxstjoeii.BackpackHUD -mode $mode -text "RIDE SAFE"
+            sleep 6
+            xcrun simctl io "$DEVICE" screenshot screens/$mode.png
+            sips -Z 1100 screens/$mode.png >/dev/null
+          done
+
+      # A branch that only holds the newest pictures, for looking at the design.
+      - name: Publish screenshots
+        run: |
+          cd screens
+          git init -q -b ios-screenshots
+          git add .
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Screenshots of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ios-screenshots
 
       - name: Build the installable app
         run: |
@@ -62,7 +76,3 @@ jobs:
           name: BackpackHUD
           path: ios/BackpackHUD.ipa
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screenshot
-          path: ios/screen.png

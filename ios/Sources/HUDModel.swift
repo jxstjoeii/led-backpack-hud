@@ -1,16 +1,28 @@
 import Combine
 import Foundation
 
+/// The screens the backpack can show. Each one is a button in the app.
 enum PanelMode: String, CaseIterable, Identifiable {
-    case hud = "Speed"
-    case qr = "QR code"
+    case speed, song, both, text, gif, qr
     var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .speed: return "Speed"
+        case .song: return "Song"
+        case .both: return "Speed + song"
+        case .text: return "Text"
+        case .gif: return "GIF"
+        case .qr: return "QR code"
+        }
+    }
+
+    var showsSong: Bool { self == .song || self == .both }
 }
 
 enum SongSource: String, CaseIterable, Identifiable {
     case spotify = "Spotify"
     case lastFm = "Last.fm"
-    case text = "My text"
     var id: String { rawValue }
 }
 
@@ -18,6 +30,22 @@ enum SongSource: String, CaseIterable, Identifiable {
 enum PanelContent: Equatable {
     case solid(RGB)
     case picture(Frame)
+    /// The GIF stored on the backpack, which the backpack plays by itself.
+    case storedClip
+}
+
+enum UploadState: Equatable {
+    case none
+    case preparing
+    case sending(Double)
+    case failed(String)
+
+    var isBusy: Bool {
+        switch self {
+        case .preparing, .sending: return true
+        case .none, .failed: return false
+        }
+    }
 }
 
 /// Runs the backpack: takes the sensors and the song, draws the picture, and
@@ -33,16 +61,24 @@ final class HUDModel: ObservableObject {
     let sensors = RideSensors()
     let spotify = Spotify()
 
-    @Published var mode: PanelMode { didSet { save(mode.rawValue, "mode") } }
+    @Published var mode: PanelMode {
+        didSet {
+            save(mode.rawValue, "mode")
+            shownSince = now
+            if mode.showsSong != oldValue.showsSong { restartSongs() }
+        }
+    }
     @Published var brakeLight: Bool { didSet { save(brakeLight, "brakeLight") } }
     @Published var source: SongSource { didSet { save(source.rawValue, "source"); restartSongs() } }
-    @Published var text: String { didSet { save(text, "text") } }
+    @Published var text: String { didSet { save(text, "text"); shownSince = now } }
     @Published var clientID: String { didSet { save(clientID, "spotifyClientID") } }
     @Published var lastFmUser: String { didSet { save(lastFmUser, "lastFmUser") } }
     @Published var lastFmKey: String { didSet { save(lastFmKey, "lastFmKey") } }
     @Published var qrLink: String { didSet { save(qrLink, "qrLink"); updateQR() } }
 
-    @Published private(set) var song: String?
+    @Published private(set) var clip: PanelClip?
+    @Published private(set) var upload: UploadState = .none
+    @Published private(set) var song: Song?
     @Published private(set) var songStatus = ""
     @Published private(set) var signInProblem: String?
     @Published private(set) var qrProblem: String?
@@ -52,8 +88,9 @@ final class HUDModel: ObservableObject {
     private var brake = BrakeDetector()
     private var speed: (mph: Double, at: TimeInterval)?
     private var flashUntil: TimeInterval = 0
-    private var qrFrame: Frame?
-    private var titleSince: (title: String, at: TimeInterval) = ("", 0)
+    private(set) var qrFrame: Frame?
+    /// Scrolling starts over when the screen, text, or song changes.
+    private var shownSince: TimeInterval = 0
     private var savedSlot: UInt8?
     private var panelTask: Task<Void, Never>?
     private var songTask: Task<Void, Never>?
@@ -63,11 +100,13 @@ final class HUDModel: ObservableObject {
     private var sentStrips: [[UInt8]?] = Array(repeating: nil, count: Frame.strips)
     private var sentColor: RGB?
     private var sentBrightness: Int?
+    /// True while the app draws, false while the stored GIF plays, nil when unknown.
+    private var isDrawing: Bool?
     private var refreshAt: TimeInterval = 0
 
     init() {
         let saved = UserDefaults.standard
-        mode = PanelMode(rawValue: saved.string(forKey: "mode") ?? "") ?? .hud
+        mode = PanelMode(rawValue: saved.string(forKey: "mode") ?? "") ?? .both
         brakeLight = saved.object(forKey: "brakeLight") as? Bool ?? true
         source = SongSource(rawValue: saved.string(forKey: "source") ?? "") ?? .spotify
         text = saved.string(forKey: "text") ?? ""
@@ -76,6 +115,7 @@ final class HUDModel: ObservableObject {
         lastFmKey = saved.string(forKey: "lastFmKey") ?? ""
         qrLink = saved.string(forKey: "qrLink") ?? ""
 
+        clip = (try? Data(contentsOf: Self.clipFile)).flatMap(PanelClip.make)
         updateQR()
         restartSongs()
         sensors.onSpeed = { [weak self] in self?.gotSpeed($0) }
@@ -120,6 +160,48 @@ final class HUDModel: ObservableObject {
     func testBrake() { brake.hold(at: now) }
     func flashGreen() { flashUntil = now + 1.2 }
 
+    // MARK: GIF
+
+    private static var clipFile: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("panel.gif")
+    }
+
+    /// Replaces every animation stored on the backpack with this one.
+    func upload(_ data: Data) async {
+        guard !upload.isBusy else { return }
+        guard link.state == .ready else {
+            upload = .failed("Connect the backpack first.")
+            return
+        }
+        upload = .preparing
+        guard let next = await Task.detached(operation: { PanelClip.make(from: data) }).value else {
+            upload = .failed("That file is not a GIF or picture.")
+            return
+        }
+        panelTask?.cancel()
+        await panelTask?.value
+        panelTask = nil
+        do {
+            isDrawing = nil
+            try await link.ask(YSKJ.drawCommit)
+            try await link.ask(YSKJ.deleteAll)
+            let payloads = YSKJ.gifProgram(next.gif, timestamp: UInt32(Date().timeIntervalSince1970))
+            for (index, payload) in payloads.enumerated() {
+                try await link.ask(payload)
+                upload = .sending(Double(index + 1) / Double(payloads.count))
+            }
+            savedSlot = YSKJ.gifSlot
+            clip = next
+            try? next.gif.write(to: Self.clipFile)
+            upload = .none
+        } catch {
+            upload = .failed("The GIF did not finish sending. Stay close to the backpack and choose it again.")
+        }
+        if link.state == .ready { startPanel() }
+    }
+
+    func reportUnreadableFile() { upload = .failed("That file could not be opened.") }
+
     func signInToSpotify() async {
         signInProblem = nil
         do {
@@ -143,18 +225,19 @@ final class HUDModel: ObservableObject {
             return .solid(Int(time / 0.22) % 2 == 0 ? .brakeBright : .brakeDim)
         }
         if time < flashUntil { return .solid(.flashGreen) }
-        if mode == .qr, let qrFrame { return .picture(qrFrame) }
-        let title = self.title
-        if title != titleSince.title { titleSince = (title, time) }
-        // A speed older than five seconds is not shown as if it were current.
-        let mph = speed.flatMap { time - $0.at < 5 ? $0.mph : nil }
-        return .picture(.hud(mph: mph, title: title, scrollTime: time - titleSince.at))
+        let shown = time - shownSince
+        switch mode {
+        case .speed: return .picture(.speed(mph))
+        case .song: return .picture(.song(title: song?.title ?? "NO SONG", artist: song?.artist ?? "", time: shown))
+        case .both: return .picture(.speedAndSong(mph, line: song?.line ?? "NO SONG", time: shown))
+        case .text: return .picture(.text(text.isEmpty ? "HELLO" : text, time: shown))
+        case .gif: return .storedClip
+        case .qr: return qrFrame.map(PanelContent.picture) ?? .picture(.text("LINK TOO LONG", time: shown))
+        }
     }
 
-    var title: String {
-        if source == .text { return text.isEmpty ? "READY" : text }
-        return song ?? "READY"
-    }
+    /// Nil when there is no speed from the last five seconds.
+    private var mph: Double? { speed.flatMap { now - $0.at < 5 ? $0.mph : nil } }
 
     private func updateQR() {
         let custom = qrLink.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -171,7 +254,7 @@ final class HUDModel: ObservableObject {
     // MARK: Panel
 
     private func startPanel() {
-        guard !disconnecting else { return }
+        guard !disconnecting, !upload.isBusy else { return }
         panelTask?.cancel()
         panelTask = Task { [weak self] in
             while !Task.isCancelled, let self, self.link.state == .ready {
@@ -180,7 +263,7 @@ final class HUDModel: ObservableObject {
                     self.panelProblem = nil
                     while !Task.isCancelled {
                         try await self.sendContent()
-                        try await Task.sleep(nanoseconds: 60_000_000)
+                        try await Task.sleep(nanoseconds: 40_000_000)
                     }
                 } catch is CancellationError {
                     return
@@ -200,7 +283,7 @@ final class HUDModel: ObservableObject {
         if savedSlot == nil {
             savedSlot = (try? await link.ask(YSKJ.playQuery, .query))?.playingSlot
         }
-        try await link.ask(YSKJ.drawBegin)
+        isDrawing = nil
         sentBrightness = nil
         forgetPicture()
     }
@@ -212,6 +295,7 @@ final class HUDModel: ObservableObject {
 
     private func sendContent() async throws {
         let content = self.content
+        try await setDrawing(content != .storedClip)
         // Send everything again now and then, in case the panel missed a packet.
         if now >= refreshAt {
             forgetPicture()
@@ -219,7 +303,7 @@ final class HUDModel: ObservableObject {
             refreshAt = now + 3
         }
         var isQR = false
-        if case .picture(let frame) = content { isQR = mode == .qr && frame == qrFrame }
+        if case .picture = content { isQR = mode == .qr }
         let brightness = isQR ? Self.qrBrightness : Self.hudBrightness
         if brightness != sentBrightness {
             try await link.send(YSKJ.brightness(brightness))
@@ -239,16 +323,35 @@ final class HUDModel: ObservableObject {
                 }
                 sentStrips[index] = frame.stripBytes(index)
             }
+        case .storedClip:
+            break
         }
     }
 
+    /// Switches between the app drawing and the backpack playing its own GIF.
+    private func setDrawing(_ wanted: Bool) async throws {
+        guard wanted != isDrawing else { return }
+        if wanted {
+            try await link.ask(YSKJ.drawBegin)
+        } else {
+            try await link.ask(YSKJ.drawCommit)
+            if let savedSlot { try await link.ask(YSKJ.playSingle(savedSlot)) }
+        }
+        isDrawing = wanted
+        forgetPicture()
+    }
+
     // MARK: Songs
+
+    var songNeedsSetup: Bool {
+        source == .spotify ? !spotify.signedIn : lastFmUser.isEmpty || lastFmKey.isEmpty
+    }
 
     func restartSongs() {
         songTask?.cancel()
         song = nil
         songStatus = ""
-        guard source != .text else { return }
+        guard mode.showsSong else { return }
         songTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let pause = await self?.checkSong(), !Task.isCancelled else { return }
@@ -260,12 +363,12 @@ final class HUDModel: ObservableObject {
     /// Returns the seconds to wait before the next check, or nil to stop.
     private func checkSong() async -> TimeInterval? {
         let source = self.source
-        if source == .spotify, !spotify.signedIn {
-            songStatus = "Sign in to Spotify in Setup."
+        if source == .spotify, songNeedsSetup {
+            songStatus = "Sign in to Spotify to show your song."
             return nil
         }
-        if source == .lastFm, lastFmUser.isEmpty || lastFmKey.isEmpty {
-            songStatus = "Add your Last.fm account in Setup."
+        if songNeedsSetup {
+            songStatus = "Add your Last.fm account to show your song."
             return nil
         }
         do {
@@ -274,8 +377,11 @@ final class HUDModel: ObservableObject {
                 : try await LastFm.nowPlaying(user: lastFmUser, key: lastFmKey)
             guard !Task.isCancelled else { return nil }
             switch answer {
-            case .line(let line):
-                song = line
+            case .song(let next):
+                if next != song {
+                    song = next
+                    shownSince = now
+                }
                 songStatus = ""
                 return 5
             case .nothing:

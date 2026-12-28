@@ -67,22 +67,66 @@ struct Frame: Equatable {
 }
 
 extension Frame {
-    /// Speed on top, song scrolling along the bottom at 10 pixels a second.
-    static func hud(mph: Double?, title: String, scrollTime: TimeInterval) -> Frame {
+    static func speed(_ mph: Double?) -> Frame {
         var frame = Frame()
-        let speed = mph.map { String(min(999, Int($0.rounded()))) } ?? "--"
-        frame.draw(speed, x: (size - width(of: speed, scale: 2)) / 2, y: 9, scale: 2)
-        frame.draw("MPH", x: (size - width(of: "MPH")) / 2, y: 27)
-        frame.fill(x: 4, y: 40, width: 56, height: 1)
-
-        // The font has no accents, so BEYONCÉ is drawn as BEYONCE.
-        let line = title.folding(options: .diacriticInsensitive, locale: nil)
-            .replacingOccurrences(of: "\u{2019}", with: "'")
-            .uppercased()
-        let travel = width(of: line) + size + 1
-        let step = Int(max(0, scrollTime) * 10) % travel
-        frame.draw(line, x: size - step, y: 48)
+        let digits = speedText(mph)
+        let scale = digits.count < 3 ? 4 : 3
+        frame.draw(digits, x: (size - width(of: digits, scale: scale)) / 2, y: 26 - 7 * scale / 2, scale: scale)
+        frame.draw("MPH", x: (size - width(of: "MPH", scale: 2)) / 2, y: 45, scale: 2)
         return frame
+    }
+
+    /// Each line stays inside one 16-row strip, so scrolling sends little.
+    static func song(title: String, artist: String, time: TimeInterval) -> Frame {
+        var frame = Frame()
+        frame.marquee(title, y: 17, scale: 2, time: time)
+        frame.marquee(artist, y: 38, scale: 1, time: time)
+        return frame
+    }
+
+    static func speedAndSong(_ mph: Double?, line: String, time: TimeInterval) -> Frame {
+        var frame = Frame()
+        let digits = speedText(mph)
+        frame.draw(digits, x: (size - width(of: digits, scale: 3)) / 2, y: 4, scale: 3)
+        frame.draw("MPH", x: (size - width(of: "MPH")) / 2, y: 30)
+        frame.fill(x: 4, y: 42, width: 56, height: 1)
+        frame.marquee(line, y: 50, scale: 1, time: time)
+        return frame
+    }
+
+    /// Short text is as big as it can be. Long text scrolls.
+    static func text(_ text: String, time: TimeInterval) -> Frame {
+        var frame = Frame()
+        let line = printable(text)
+        let scale = [4, 3, 2].first { width(of: line, scale: $0) <= size - 2 } ?? 3
+        frame.marquee(text, y: (size - 7 * scale) / 2, scale: scale, time: time)
+        return frame
+    }
+
+    /// Centers a line that fits, and scrolls one that does not.
+    private mutating func marquee(_ text: String, y: Int, scale: Int, time: TimeInterval) {
+        let line = Frame.printable(text)
+        let width = Frame.width(of: line, scale: scale)
+        if width <= Frame.size - 2 {
+            draw(line, x: (Frame.size - width) / 2, y: y, scale: scale)
+            return
+        }
+        let travel = width + Frame.size
+        let step = Int(max(0, time) * Double(6 + 6 * scale)) % travel
+        draw(line, x: Frame.size - 1 - step, y: y, scale: scale)
+    }
+
+    private static func speedText(_ mph: Double?) -> String {
+        mph.map { String(min(999, Int($0.rounded()))) } ?? "--"
+    }
+
+    /// The font has capitals and no accents, so Beyoncé is drawn as BEYONCE.
+    private static func printable(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: .diacriticInsensitive, locale: nil)
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+            .replacingOccurrences(of: "\n", with: " ")
+            .uppercased()
     }
 
     /// Dark squares on a lit field. Nil when the code cannot fit the panel.

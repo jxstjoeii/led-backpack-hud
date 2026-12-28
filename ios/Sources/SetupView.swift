@@ -37,12 +37,9 @@ struct SetupView: View {
                 }
 
                 Section {
-                    plainField(HUDModel.defaultLink, text: $model.qrLink)
-                        .keyboardType(.URL)
-                } header: {
-                    Text("QR link")
+                    Button("Flash the panel green") { model.flashGreen() }
                 } footer: {
-                    Text(model.qrProblem ?? "Leave this empty to show your Linktree. Links up to about 50 characters scan best.")
+                    Text("Checks that the app is reaching the backpack.")
                 }
             }
             .navigationTitle("Setup")
