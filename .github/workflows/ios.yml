@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel # The Apple silicon machines often have no room.
     timeout-minutes: 40
     defaults:
       run:
